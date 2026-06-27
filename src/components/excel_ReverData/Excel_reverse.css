@@ -1,0 +1,108 @@
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:Arial, Helvetica, sans-serif;
+}
+
+.reverseContainer{
+    width:95%;
+    margin:auto;
+    padding:25px;
+}
+
+.reverseContainer h1{
+    text-align:center;
+    margin-bottom:20px;
+    color:#0b7a44;
+}
+
+.stats{
+    text-align:center;
+    font-size:18px;
+    margin-bottom:20px;
+}
+
+.textAreaContainer{
+    display:flex;
+    gap:20px;
+    flex-wrap:wrap;
+}
+
+.box{
+    flex:1;
+    min-width:350px;
+}
+
+.box h3{
+    margin-bottom:10px;
+}
+
+textarea{
+    width:100%;
+    /* height:0px; */
+    resize:none;
+    border:1px solid #ccc;
+    border-radius:8px;
+    padding:12px;
+    font-size:15px;
+    outline:none;
+}
+
+textarea:focus{
+    border-color:#0b7a44;
+}
+
+.buttonContainer{
+    display:flex;
+    justify-content:center;
+    gap:15px;
+    margin-top:25px;
+    flex-wrap:wrap;
+}
+
+button{
+    padding:12px 25px;
+    border:none;
+    border-radius:6px;
+    cursor:pointer;
+    color:white;
+    font-size:16px;
+    transition:.3s;
+}
+
+.reverseBtn{
+    background:#0b7a44;
+}
+
+.reverseBtn:hover{
+    background:#095f35;
+}
+
+.copyBtn{
+    background:#1565c0;
+}
+
+.copyBtn:hover{
+    background:#0d47a1;
+}
+
+.clearBtn{
+    background:#d32f2f;
+}
+
+.clearBtn:hover{
+    background:#b71c1c;
+}
+
+@media(max-width:900px){
+
+.textAreaContainer{
+    flex-direction:column;
+}
+
+textarea{
+    height:300px;
+}
+
+}
