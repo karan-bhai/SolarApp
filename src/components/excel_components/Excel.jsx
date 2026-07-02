@@ -8,7 +8,7 @@ const ERROR_OPTIONS = [
   "dcr certificate error",
   "Panel is not in your stock (not claimed or already sold)",
   "user aknowdgement error",
-  "wrong inverter serial no",,
+  "wrong inverter serial no",
   "This Serial Number has been Used"
 ];
 
@@ -85,6 +85,7 @@ export default function ExcelViewer() {
   const [copiedCells, setCopiedCells] = useState(new Set());
   const [lastCopiedCell, setLastCopiedCell] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [currentTime, setCurrentTime] = useState("");
 const [selectedCell, setSelectedCell] = useState({
   row: 0,
   col: 0,
@@ -116,6 +117,28 @@ const cellRefs = useRef({});
 
     loadSavedState();
   }, []);
+
+  useEffect(() => {
+  const updateClock = () => {
+    const now = new Date();
+
+    setCurrentTime(
+      now.toLocaleTimeString("en-IN", {
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+      })
+    );
+  };
+
+  updateClock();
+
+  const timer = setInterval(updateClock, 1000);
+
+  return () => clearInterval(timer);
+}, []);
+
 
   // Save to IndexedDB
   useEffect(() => {
@@ -523,6 +546,8 @@ Excel Attached.`;
 
     const errorCount = errorRows.length;
 
+    
+
     setTimeout(() => {
       const openWhatsApp = window.confirm(
         `Error Data Downloaded Successfully!\n\nTotal Error : ${errorCount}\n\nReady To Open WhatsApp?`,
@@ -585,6 +610,76 @@ const copyErrorDataAsText = async () => {
   }
 };
 
+
+const handleResetRow = (rowIndex) => {
+    setRowStatus((prev) => {
+      const updated = { ...prev };
+      delete updated[rowIndex];
+      return updated;
+    });
+    setRowErrors((prev) => {
+      const updated = { ...prev };
+      delete updated[rowIndex];
+      return updated;
+    });
+    setRowTimestamps((prev) => {
+      const updated = { ...prev };
+      delete updated[rowIndex];
+      return updated;
+    });
+  };
+
+  const handleCopyFour = async (row) => {
+    const textToCopy = row
+      .slice(0, 4)
+      .map((cell) => String(cell || "").trim())
+      .filter(Boolean)
+      .join("\n");
+
+    if (!textToCopy) {
+      alert("कॉपी करने के लिए कोई डेटा नहीं मिला!");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+    } catch (err) {
+      alert("कॉपी करने में विफल: " + err);
+    }
+  };
+
+  const downloadFullTable = () => {
+    if (excelData.length <= 1) {
+      alert("कोई डेटा उपलब्ध नहीं है!");
+      return;
+    }
+
+    const { fileFormat } = getCurrentDateTime();
+    let headers = [...excelData[0]];
+    
+    headers.push("Status", "Error Reason", "Date & Time");
+
+    const finalRows = excelData.slice(1).map((row, idx) => {
+      const extendedRow = [...row];
+      while (extendedRow.length < excelData[0].length) {
+        extendedRow.push("");
+      }
+      extendedRow.push(rowStatus[idx] || "Pending");
+      extendedRow.push(rowErrors[idx] || "");
+      extendedRow.push(rowTimestamps[idx] || "");
+      return extendedRow;
+    });
+
+    const newSheetData = [headers, ...finalRows];
+    const worksheet = XLSX.utils.aoa_to_sheet(newSheetData);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Full Table Data");
+    XLSX.writeFile(workbook, `Full-Table-Report-${fileFormat}.xlsx`);
+  };
+
+
+
+
   if (isLoading) {
     return (
       <div style={{ padding: "20px", fontWeight: "bold" }}>
@@ -601,18 +696,43 @@ const copyErrorDataAsText = async () => {
     (status) => status === "error",
   ).length;
 
+  const remainingCount = totalRows - doneCount - errorCount;
+  // console.log(remainingCount);
+
+const donePercentage =
+  totalRows > 0 ? Math.round((doneCount / totalRows) * 100) : 0;
+
+const errorPercentage =
+  totalRows > 0 ? Math.round((errorCount / totalRows) * 100) : 0;
+
+const remainingPercentage =
+  totalRows > 0 ? Math.round((remainingCount / totalRows) * 100) : 0;
   return (
     <div className="app-container">
       <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "20px",
-        }}
-      >
-        <h2>Excel फाइल अपलोड करें और डेटा देखें</h2>
-      </div>
+  style={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "20px",
+  }}
+>
+  <h2>Excel फाइल अपलोड करें और डेटा देखें</h2>
+
+  <div
+    style={{
+      fontSize: "24px",
+      fontWeight: "bold",
+      color: "#0d6efd",
+      background: "#eef6ff",
+      padding: "8px 18px",
+      borderRadius: "10px",
+      boxShadow: "0 2px 8px rgba(0,0,0,0.1)"
+    }}
+  >
+    {currentTime}
+  </div>
+</div>
 
       <div
         style={{
@@ -643,7 +763,12 @@ const copyErrorDataAsText = async () => {
 
       {excelData.length > 0 && (
         <>
-          <div className="stats-container">
+          <div className="stats-container"
+  style={{
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "15px",
+  }}>
             <div className="stat-card">
               <span className="label">Total Data</span>
               <span className="value value-total">{totalRows}</span>
@@ -652,10 +777,56 @@ const copyErrorDataAsText = async () => {
               <span className="label">Done Data</span>
               <span className="value value-done">{doneCount}</span>
             </div>
+
+          
+
             <div className="stat-card">
               <span className="label">Error Data</span>
               <span className="value value-error">{errorCount}</span>
             </div>
+
+
+<div className="stat-card">
+  <span className="label">Remaining Data</span>
+  <span
+    className="value"
+    style={{ color: "#0d6efd" }}
+  >
+    {remainingCount}
+  </span>
+</div>
+
+
+            <div className="stat-card">
+  <span className="label">Done %</span>
+  <span
+    className="value"
+    style={{ color: "#198754" }}
+  >
+    {donePercentage}%
+  </span>
+</div>
+
+<div className="stat-card">
+  <span className="label">Error %</span>
+  <span
+    className="value"
+    style={{ color: "#dc3545" }}
+  >
+    {errorPercentage}%
+  </span>
+</div>
+
+<div className="stat-card">
+  <span className="label">Remaining %</span>
+  <span
+    className="value"
+    style={{ color: "#0d6efd" }}
+  >
+    {remainingPercentage}%
+  </span>
+</div>
+
           </div>
 
           <div className="download-buttons" style={{ marginBottom: "20px" }}>
@@ -766,6 +937,23 @@ const copyErrorDataAsText = async () => {
 </button>
 
 
+<button
+  onClick={downloadFullTable}
+  style={{
+    background: "#ffc107",
+    color: "#000",
+    border: "none",
+    padding: "8px 15px",
+    borderRadius: "5px",
+    cursor: "pointer",
+    marginLeft: "10px",
+    fontWeight: "bold",
+  }}
+>
+  Download table as excel
+</button>
+
+
           </div>
 
           <div className="table-container">
@@ -859,6 +1047,16 @@ outline:
                         >
                           Error
                         </button>
+
+<button
+    onClick={() => handleResetRow(rowIndex)}
+    className="reset-btn"
+  >
+    Reset
+  </button>
+
+
+
                       </td>
                     </tr>
                   );

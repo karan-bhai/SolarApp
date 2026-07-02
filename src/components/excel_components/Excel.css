@@ -59,6 +59,15 @@ td {
   border-radius: 4px;
 }
 
+.reset-btn{
+   background-color: gray;
+  color: white;
+  border: none;
+  padding: 6px 10px;
+  cursor: pointer;
+  margin-left: 6px;
+  border-radius: 4px;
+}
 
 
 /* ---------------------------------------------------------------- */
