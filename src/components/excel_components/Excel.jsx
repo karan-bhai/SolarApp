@@ -86,12 +86,15 @@ export default function ExcelViewer() {
   const [lastCopiedCell, setLastCopiedCell] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState("");
-const [selectedCell, setSelectedCell] = useState({
-  row: 0,
-  col: 0,
-});
+  const [selectedCell, setSelectedCell] = useState({
+    row: 0,
+    col: 0,
+  });
+  
+  // न्यू स्टेट: सिलेक्टेड कॉलम इंडेक्स को ट्रैक करने के लिए
+  const [selectedColumns, setSelectedColumns] = useState({});
 
-const cellRefs = useRef({});
+  const cellRefs = useRef({});
   // Modal State
   const [showModal, setShowModal] = useState(false);
   const [activeErrorRowIndex, setActiveErrorRowIndex] = useState(null);
@@ -105,12 +108,14 @@ const cellRefs = useRef({});
       const savedErrors = await getDBData("rowErrors", {});
       const savedTimestamps = await getDBData("rowTimestamps", {});
       const savedCopied = await getDBData("copiedCells", []);
+      const savedSelectedCols = await getDBData("selectedColumns", {});
 
       setExcelData(savedData);
       setRowStatus(savedStatus);
       setRowErrors(savedErrors);
       setRowTimestamps(savedTimestamps);
       setCopiedCells(new Set(savedCopied));
+      setSelectedColumns(savedSelectedCols);
 
       setIsLoading(false);
     };
@@ -119,26 +124,25 @@ const cellRefs = useRef({});
   }, []);
 
   useEffect(() => {
-  const updateClock = () => {
-    const now = new Date();
+    const updateClock = () => {
+      const now = new Date();
 
-    setCurrentTime(
-      now.toLocaleTimeString("en-IN", {
-        hour: "numeric",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: true,
-      })
-    );
-  };
+      setCurrentTime(
+        now.toLocaleTimeString("en-IN", {
+          hour: "numeric",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: true,
+        })
+      );
+    };
 
-  updateClock();
+    updateClock();
 
-  const timer = setInterval(updateClock, 1000);
+    const timer = setInterval(updateClock, 1000);
 
-  return () => clearInterval(timer);
-}, []);
-
+    return () => clearInterval(timer);
+  }, []);
 
   // Save to IndexedDB
   useEffect(() => {
@@ -157,6 +161,9 @@ const cellRefs = useRef({});
   useEffect(() => {
     if (!isLoading) setDBData("copiedCells", Array.from(copiedCells));
   }, [copiedCells, isLoading]);
+  useEffect(() => {
+    if (!isLoading) setDBData("selectedColumns", selectedColumns);
+  }, [selectedColumns, isLoading]);
 
   // Helper to generate Date & Time
   const getCurrentDateTime = () => {
@@ -169,11 +176,11 @@ const cellRefs = useRef({});
     const minutes = String(now.getMinutes()).padStart(2, "0");
     const ampm = hours >= 12 ? "PM" : "AM";
     hours = hours % 12;
-    hours = hours ? hours : 12; // Convert 0 to 12
+    hours = hours ? hours : 12;
     const strHours = String(hours).padStart(2, "0");
 
     const displayFormat = `${day}/${month}/${year}, ${strHours}:${minutes}:${ampm}`;
-    const fileFormat = `${day}-${month}-${year}`; // Safe for filenames
+    const fileFormat = `${day}-${month}-${year}`;
 
     return { displayFormat, fileFormat };
   };
@@ -206,8 +213,6 @@ const cellRefs = useRef({});
 
       const finalData = filteredData.slice(0, 5000);
 
-      // const finalData = filteredData.slice(0, 5000);
-
       console.log("Actual Rows:", finalData.length);
 
       setExcelData(finalData);
@@ -217,6 +222,7 @@ const cellRefs = useRef({});
       setRowTimestamps({});
       setCopiedCells(new Set());
       setLastCopiedCell(null);
+      setSelectedColumns({}); // रिसेट कॉलम सिलेक्शन
     };
 
     reader.readAsArrayBuffer(file);
@@ -235,77 +241,72 @@ const cellRefs = useRef({});
         return newSet;
       });
     } catch (err) {
-    alert("कॉपी करने में समस्या: " + err);
-}
-};
+      alert("कॉपी करने में समस्या: " + err);
+    }
+  };
 
+  const handleKeyDown = async (e) => {
+    if (excelData.length <= 1) return;
 
+    let { row, col } = selectedCell;
 
-const handleKeyDown = async (e) => {
-  if (excelData.length <= 1) return;
+    switch (e.key) {
+      case "ArrowUp":
+        e.preventDefault();
+        row = Math.max(0, row - 1);
+        break;
 
-  let { row, col } = selectedCell;
+      case "ArrowDown":
+        e.preventDefault();
+        row = Math.min(excelData.length - 2, row + 1);
+        break;
 
-  switch (e.key) {
-    case "ArrowUp":
-      e.preventDefault();
-      row = Math.max(0, row - 1);
-      break;
+      case "ArrowLeft":
+        e.preventDefault();
+        col = Math.max(0, col - 1);
+        break;
 
-    case "ArrowDown":
-      e.preventDefault();
-      row = Math.min(excelData.length - 2, row + 1);
-      break;
+      case "ArrowRight":
+        e.preventDefault();
+        col = Math.min(excelData[0].length - 1, col + 1);
+        break;
 
-    case "ArrowLeft":
-      e.preventDefault();
-      col = Math.max(0, col - 1);
-      break;
+      case "Enter":
+        e.preventDefault();
+        e.stopPropagation();
 
-    case "ArrowRight":
-      e.preventDefault();
-      col = Math.min(excelData[0].length - 1, col + 1);
-      break;
+        const value = excelData[row + 1]?.[col];
 
-case "Enter":
-  e.preventDefault();
-  e.stopPropagation();
+        if (value !== undefined && value !== "") {
+          await navigator.clipboard.writeText(String(value));
 
-  // Get the current selected row
-  const value = excelData[row + 1]?.[col];
+          const cellId = `${row}-${col}`;
+          setLastCopiedCell(cellId);
 
-  if (value !== undefined && value !== "") {
-    await navigator.clipboard.writeText(String(value));
+          setCopiedCells((prev) => {
+            const newSet = new Set(prev);
+            newSet.add(cellId);
+            return newSet;
+          });
+        }
+        break;
 
-    const cellId = `${row}-${col}`;
-    setLastCopiedCell(cellId);
+      default:
+        return;
+    }
 
-    setCopiedCells((prev) => {
-      const newSet = new Set(prev);
-      newSet.add(cellId);
-      return newSet;
-    });
-  }
+    setSelectedCell({ row, col });
 
-  break;
+    const key = `${row}-${col}`;
 
-
-    default:
-      return;
-  }
-
-  setSelectedCell({ row, col });
-
-  const key = `${row}-${col}`;
-
-  if (cellRefs.current[key]) {
-    cellRefs.current[key].focus();
-    cellRefs.current[key].scrollIntoView({
-      block: "nearest",
-      behavior: "smooth",
-    });
-  }
-};
+    if (cellRefs.current[key]) {
+      cellRefs.current[key].focus();
+      cellRefs.current[key].scrollIntoView({
+        block: "nearest",
+        behavior: "smooth",
+      });
+    }
+  };
 
   const handleAction = (rowIndex, status) => {
     if (status === "done") {
@@ -317,7 +318,7 @@ case "Enter":
         return updated;
       });
       setRowStatus((prev) => ({ ...prev, [rowIndex]: status }));
-      setRowTimestamps((prev) => ({ ...prev, [rowIndex]: displayFormat })); // Record exact time
+      setRowTimestamps((prev) => ({ ...prev, [rowIndex]: displayFormat }));
     } else if (status === "error") {
       setActiveErrorRowIndex(rowIndex);
       setSelectedDropdownError("");
@@ -343,7 +344,7 @@ case "Enter":
     setRowTimestamps((prev) => ({
       ...prev,
       [activeErrorRowIndex]: displayFormat,
-    })); // Record exact time
+    }));
 
     setShowModal(false);
     setActiveErrorRowIndex(null);
@@ -365,6 +366,7 @@ case "Enter":
       setRowTimestamps({});
       setCopiedCells(new Set());
       setLastCopiedCell(null);
+      setSelectedColumns({});
     }
   };
 
@@ -393,7 +395,6 @@ case "Enter":
           extendedRow.push(rowErrors[idx] || "");
         }
 
-        // Add Date & Time
         extendedRow.push(rowTimestamps[idx] || "");
 
         return extendedRow;
@@ -431,10 +432,8 @@ case "Enter":
 
     const workbook = XLSX.utils.book_new();
 
-    // First Column Name
     const firstColumnName = excelData[0][0] || "Service No";
 
-    // DONE DATA SHEET
     const doneData = [[firstColumnName, "Date & Time"]];
 
     excelData.slice(1).forEach((row, idx) => {
@@ -446,7 +445,6 @@ case "Enter":
     const doneSheet = XLSX.utils.aoa_to_sheet(doneData);
     XLSX.utils.book_append_sheet(workbook, doneSheet, "DONE DATA");
 
-    // ERROR DATA SHEET
     const errorData = [[firstColumnName, "Error Reason", "Date & Time"]];
 
     excelData.slice(1).forEach((row, idx) => {
@@ -500,11 +498,7 @@ case "Enter":
       );
 
       if (openWhatsApp) {
-        const message = `Done Data Report
-
-Total Done : ${doneCount}
-
-Excel Attached.`;
+        const message = `Done Data Report\n\nTotal Done : ${doneCount}\n\nExcel Attached.`;
 
         window.open(
           `https://wa.me/?text=${encodeURIComponent(message)}`,
@@ -524,7 +518,7 @@ Excel Attached.`;
       return;
     }
 
-    const { fileFormat } = getCurrentDateTime();
+    const { fileFormat = "" } = getCurrentDateTime();
 
     const firstColumnName = excelData[0][0] || "Service No";
 
@@ -546,19 +540,13 @@ Excel Attached.`;
 
     const errorCount = errorRows.length;
 
-    
-
     setTimeout(() => {
       const openWhatsApp = window.confirm(
         `Error Data Downloaded Successfully!\n\nTotal Error : ${errorCount}\n\nReady To Open WhatsApp?`,
       );
 
       if (openWhatsApp) {
-        const message = `Error Data Report
-
-Total Error : ${errorCount}
-
-Excel Attached.`;
+        const message = `Error Data Report\n\nTotal Error : ${errorCount}\n\nExcel Attached.`;
 
         window.open(
           `https://wa.me/?text=${encodeURIComponent(message)}`,
@@ -569,49 +557,48 @@ Excel Attached.`;
   };
 
   const copyDoneDataAsText = async () => {
-  const text = excelData
-    .slice(1)
-    .filter((_, idx) => rowStatus[idx] === "done")
-    .map((row) => row[0])
-    .filter(Boolean)
-    .join("\n");
+    const text = excelData
+      .slice(1)
+      .filter((_, idx) => rowStatus[idx] === "done")
+      .map((row) => row[0])
+      .filter(Boolean)
+      .join("\n");
 
-  if (!text) {
-    alert("No Done Data Found!");
-    return;
-  }
+    if (!text) {
+      alert("No Done Data Found!");
+      return;
+    }
 
-  try {
-    await navigator.clipboard.writeText(text);
-    alert("Done Data copied successfully!");
-  } catch (err) {
-    alert("Failed to copy data.");
-  }
-};
+    try {
+      await navigator.clipboard.writeText(text);
+      alert("Done Data copied successfully!");
+    } catch (err) {
+      alert("Failed to copy data.");
+    }
+  };
 
-const copyErrorDataAsText = async () => {
-  const text = excelData
-    .slice(1)
-    .filter((_, idx) => rowStatus[idx] === "error")
-    .map((row) => row[0])
-    .filter(Boolean)
-    .join("\n");
+  const copyErrorDataAsText = async () => {
+    const text = excelData
+      .slice(1)
+      .filter((_, idx) => rowStatus[idx] === "error")
+      .map((row) => row[0])
+      .filter(Boolean)
+      .join("\n");
 
-  if (!text) {
-    alert("No Error Data Found!");
-    return;
-  }
+    if (!text) {
+      alert("No Error Data Found!");
+      return;
+    }
 
-  try {
-    await navigator.clipboard.writeText(text);
-    alert("Error Data copied successfully!");
-  } catch (err) {
-    alert("Failed to copy data.");
-  }
-};
+    try {
+      await navigator.clipboard.writeText(text);
+      alert("Error Data copied successfully!");
+    } catch (err) {
+      alert("Failed to copy data.");
+    }
+  };
 
-
-const handleResetRow = (rowIndex) => {
+  const handleResetRow = (rowIndex) => {
     setRowStatus((prev) => {
       const updated = { ...prev };
       delete updated[rowIndex];
@@ -629,15 +616,15 @@ const handleResetRow = (rowIndex) => {
     });
   };
 
-  const handleCopyFour = async (row) => {
+  // सिलेक्टेड हेडिंग्स के आधार पर रो डेटा कॉपी करने का लॉजिक
+  const handleCopySelected = async (row) => {
     const textToCopy = row
-      .slice(0, 4)
-      .map((cell) => String(cell || "").trim())
-      .filter(Boolean)
+      .map((cell, index) => (selectedColumns[index] ? String(cell || "").trim() : null))
+      .filter((cell) => cell !== null && cell !== "")
       .join("\n");
 
     if (!textToCopy) {
-      alert("कॉपी करने के लिए कोई डेटा नहीं मिला!");
+      alert("कॉपी करने के लिए कोई कॉलम सिलेक्ट नहीं है या डेटा खाली है!");
       return;
     }
 
@@ -646,6 +633,14 @@ const handleResetRow = (rowIndex) => {
     } catch (err) {
       alert("कॉपी करने में विफल: " + err);
     }
+  };
+
+  // हेडर चेकबॉक्स चेंज हैंडलर
+  const handleHeaderCheckboxChange = (colIndex) => {
+    setSelectedColumns((prev) => ({
+      ...prev,
+      [colIndex]: !prev[colIndex],
+    }));
   };
 
   const downloadFullTable = () => {
@@ -677,9 +672,6 @@ const handleResetRow = (rowIndex) => {
     XLSX.writeFile(workbook, `Full-Table-Report-${fileFormat}.xlsx`);
   };
 
-
-
-
   if (isLoading) {
     return (
       <div style={{ padding: "20px", fontWeight: "bold" }}>
@@ -697,42 +689,37 @@ const handleResetRow = (rowIndex) => {
   ).length;
 
   const remainingCount = totalRows - doneCount - errorCount;
-  // console.log(remainingCount);
 
-const donePercentage =
-  totalRows > 0 ? Math.round((doneCount / totalRows) * 100) : 0;
+  const donePercentage = totalRows > 0 ? Math.round((doneCount / totalRows) * 100) : 0;
+  const errorPercentage = totalRows > 0 ? Math.round((errorCount / totalRows) * 100) : 0;
+  const remainingPercentage = totalRows > 0 ? Math.round((remainingCount / totalRows) * 100) : 0;
 
-const errorPercentage =
-  totalRows > 0 ? Math.round((errorCount / totalRows) * 100) : 0;
-
-const remainingPercentage =
-  totalRows > 0 ? Math.round((remainingCount / totalRows) * 100) : 0;
   return (
     <div className="app-container">
       <div
-  style={{
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "20px",
-  }}
->
-  <h2>Excel फाइल अपलोड करें और डेटा देखें</h2>
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: "20px",
+        }}
+      >
+        <h2>Excel फाइल अपलोड करें और डेटा देखें</h2>
 
-  <div
-    style={{
-      fontSize: "24px",
-      fontWeight: "bold",
-      color: "#0d6efd",
-      background: "#eef6ff",
-      padding: "8px 18px",
-      borderRadius: "10px",
-      boxShadow: "0 2px 8px rgba(0,0,0,0.1)"
-    }}
-  >
-    {currentTime}
-  </div>
-</div>
+        <div
+          style={{
+            fontSize: "24px",
+            fontWeight: "bold",
+            color: "#0d6efd",
+            background: "#eef6ff",
+            padding: "8px 18px",
+            borderRadius: "10px",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.1)"
+          }}
+        >
+          {currentTime}
+        </div>
+      </div>
 
       <div
         style={{
@@ -763,12 +750,7 @@ const remainingPercentage =
 
       {excelData.length > 0 && (
         <>
-          <div className="stats-container"
-  style={{
-    display: "flex",
-    flexWrap: "wrap",
-    gap: "15px",
-  }}>
+          <div className="stats-container" style={{ display: "flex", flexWrap: "wrap", gap: "15px" }}>
             <div className="stat-card">
               <span className="label">Total Data</span>
               <span className="value value-total">{totalRows}</span>
@@ -777,56 +759,26 @@ const remainingPercentage =
               <span className="label">Done Data</span>
               <span className="value value-done">{doneCount}</span>
             </div>
-
-          
-
             <div className="stat-card">
               <span className="label">Error Data</span>
               <span className="value value-error">{errorCount}</span>
             </div>
-
-
-<div className="stat-card">
-  <span className="label">Remaining Data</span>
-  <span
-    className="value"
-    style={{ color: "#0d6efd" }}
-  >
-    {remainingCount}
-  </span>
-</div>
-
-
             <div className="stat-card">
-  <span className="label">Done %</span>
-  <span
-    className="value"
-    style={{ color: "#198754" }}
-  >
-    {donePercentage}%
-  </span>
-</div>
-
-<div className="stat-card">
-  <span className="label">Error %</span>
-  <span
-    className="value"
-    style={{ color: "#dc3545" }}
-  >
-    {errorPercentage}%
-  </span>
-</div>
-
-<div className="stat-card">
-  <span className="label">Remaining %</span>
-  <span
-    className="value"
-    style={{ color: "#0d6efd" }}
-  >
-    {remainingPercentage}%
-  </span>
-</div>
-
+              <span className="label">Remaining Data</span>
+              <span className="value" style={{ color: "#0d6efd" }}>{remainingCount}</span>
+            </div>
+            <div className="stat-card">
+              <span className="label">Done %</span>
+              <span className="value" style={{ color: "#198754" }}>{donePercentage}%</span>
+            </div>
+            <div className="stat-card">
+              <span className="label">Error %</span>
+              <span className="value" style={{ color: "#dc3545" }}>{errorPercentage}%</span>
+            </div>
+            <div className="stat-card">
+              <span className="label">Remaining %</span>
+              <span className="value" style={{ color: "#0d6efd" }}>{remainingPercentage}%</span>
+            </div>
           </div>
 
           <div className="download-buttons" style={{ marginBottom: "20px" }}>
@@ -859,7 +811,6 @@ const remainingPercentage =
             >
               Download Error Data
             </button>
-
             <button
               onClick={downloadCombinedReport}
               style={{
@@ -875,7 +826,6 @@ const remainingPercentage =
             >
               Download Combined Report
             </button>
-
             <button
               onClick={sendDoneData}
               style={{
@@ -891,7 +841,6 @@ const remainingPercentage =
             >
               Send Done Data
             </button>
-
             <button
               onClick={sendErrorData}
               style={{
@@ -905,55 +854,49 @@ const remainingPercentage =
             >
               Send Error Data
             </button>
-
-<button
-  onClick={copyDoneDataAsText}
-  style={{
-    background: "#0d6efd",
-    color: "#fff",
-    border: "none",
-    padding: "8px 15px",
-    borderRadius: "5px",
-    cursor: "pointer",
-    marginLeft: "10px",
-  }}
->
-  Copy Done Data as Text
-</button>
-
-<button
-  onClick={copyErrorDataAsText}
-  style={{
-    background: "#6f42c1",
-    color: "#fff",
-    border: "none",
-    padding: "8px 15px",
-    borderRadius: "5px",
-    cursor: "pointer",
-    marginLeft: "10px",
-  }}
->
-  Copy Error Data as Text
-</button>
-
-
-<button
-  onClick={downloadFullTable}
-  style={{
-    background: "#ffc107",
-    color: "#000",
-    border: "none",
-    padding: "8px 15px",
-    borderRadius: "5px",
-    cursor: "pointer",
-    marginLeft: "10px",
-    fontWeight: "bold",
-  }}
->
-  Download table as excel
-</button>
-
-
+            <button
+              onClick={copyDoneDataAsText}
+              style={{
+                background: "#0d6efd",
+                color: "#fff",
+                border: "none",
+                padding: "8px 15px",
+                borderRadius: "5px",
+                cursor: "pointer",
+                marginLeft: "10px",
+              }}
+            >
+              Copy Done Data as Text
+            </button>
+            <button
+              onClick={copyErrorDataAsText}
+              style={{
+                background: "#6f42c1",
+                color: "#fff",
+                border: "none",
+                padding: "8px 15px",
+                borderRadius: "5px",
+                cursor: "pointer",
+                marginLeft: "10px",
+              }}
+            >
+              Copy Error Data as Text
+            </button>
+            <button
+              onClick={downloadFullTable}
+              style={{
+                background: "#ffc107",
+                color: "#000",
+                border: "none",
+                padding: "8px 15px",
+                borderRadius: "5px",
+                cursor: "pointer",
+                marginLeft: "10px",
+                fontWeight: "bold",
+              }}
+            >
+              Download table as excel
+            </button>
           </div>
 
           <div className="table-container">
@@ -962,9 +905,18 @@ const remainingPercentage =
                 <tr>
                   <th>S.No.</th>
                   {(excelData[0] || []).map((header, index) => (
-                    <th key={index}>{header}</th>
+                    <th key={index}>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "5px" }}>
+                        <input
+                          type="checkbox"
+                          checked={!!selectedColumns[index]}
+                          onChange={() => handleHeaderCheckboxChange(index)}
+                          style={{ cursor: "pointer", width: "16px", height: "16px" }}
+                        />
+                        <span>{header}</span>
+                      </div>
+                    </th>
                   ))}
-
                   <th>Action</th>
                 </tr>
               </thead>
@@ -982,43 +934,36 @@ const remainingPercentage =
 
                       {row.map((cell, colIndex) => {
                         const cellId = `${rowIndex}-${colIndex}`;
-                        const isCopied = copiedCells.has(cellId);
                         const isRecentlyCopied = lastCopiedCell === cellId;
 
                         return (
                           <td
-    
-   
-                           key={colIndex}
-  ref={(el) => {
-    cellRefs.current[`${rowIndex}-${colIndex}`] = el;
-  }}
-  tabIndex={0}
-  onKeyDown={handleKeyDown}
-    
-                        
-    onClick={() => {
-    setSelectedCell({
-        row: rowIndex,
-        col: colIndex,
-    });
-
-    handleCellClick(cell, rowIndex, colIndex);
-}}
+                            key={colIndex}
+                            ref={(el) => {
+                              cellRefs.current[`${rowIndex}-${colIndex}`] = el;
+                            }}
+                            tabIndex={0}
+                            onKeyDown={handleKeyDown}
+                            onClick={() => {
+                              setSelectedCell({
+                                row: rowIndex,
+                                col: colIndex,
+                              });
+                              handleCellClick(cell, rowIndex, colIndex);
+                            }}
                             style={{
                               backgroundColor:
-    isRecentlyCopied
-        ? "#fbff20"
-        : selectedCell.row === rowIndex &&
-          selectedCell.col === colIndex
-        ? "#d6ecff"
-        : "transparent",
-
-outline:
-    selectedCell.row === rowIndex &&
-    selectedCell.col === colIndex
-        ? "2px solid #007bff"
-        : "none",
+                                isRecentlyCopied
+                                  ? "#fbff20"
+                                  : selectedCell.row === rowIndex &&
+                                    selectedCell.col === colIndex
+                                  ? "#d6ecff"
+                                  : "transparent",
+                              outline:
+                                selectedCell.row === rowIndex &&
+                                selectedCell.col === colIndex
+                                  ? "2px solid #007bff"
+                                  : "none",
                             }}
                           >
                             {cell}
@@ -1032,31 +977,43 @@ outline:
                         <td key={`empty-${i}`}></td>
                       ))}
 
-                      {/* Display Timestamp in Table UI */}
-
                       <td>
+                        <div style={{ display: "flex", gap: "5px", marginBottom: "5px" }}>
+                          <button
+                            className="done-btn"
+                            onClick={() => handleAction(rowIndex, "done")}
+                          >
+                            Done
+                          </button>
+                          <button
+                            className="error-btn"
+                            onClick={() => handleAction(rowIndex, "error")}
+                          >
+                            Error
+                          </button>
+                          <button
+                            onClick={() => handleResetRow(rowIndex)}
+                            className="reset-btn"
+                          >
+                            Reset
+                          </button>
+                        </div>
                         <button
-                          className="done-btn"
-                          onClick={() => handleAction(rowIndex, "done")}
+                          onClick={() => handleCopySelected(row)}
+                          style={{
+                            width: "100%",
+                            background: "#17a2b8",
+                            color: "white",
+                            border: "none",
+                            padding: "6px 10px",
+                            borderRadius: "4px",
+                            cursor: "pointer",
+                            fontWeight: "bold",
+                            fontSize: "12px"
+                          }}
                         >
-                          Done
+                          Copy Selected
                         </button>
-                        <button
-                          className="error-btn"
-                          onClick={() => handleAction(rowIndex, "error")}
-                        >
-                          Error
-                        </button>
-
-<button
-    onClick={() => handleResetRow(rowIndex)}
-    className="reset-btn"
-  >
-    Reset
-  </button>
-
-
-
                       </td>
                     </tr>
                   );
@@ -1099,13 +1056,7 @@ outline:
               Row #{activeErrorRowIndex + 1} ke liye error select ya type karen:
             </p>
 
-            <label
-              style={{
-                fontWeight: "bold",
-                display: "block",
-                marginBottom: "5px",
-              }}
-            >
+            <label style={{ fontWeight: "bold", display: "block", marginBottom: "5px" }}>
               Dropdown Menu:
             </label>
             <select
@@ -1130,13 +1081,7 @@ outline:
               ))}
             </select>
 
-            <label
-              style={{
-                fontWeight: "bold",
-                display: "block",
-                marginBottom: "5px",
-              }}
-            >
+            <label style={{ fontWeight: "bold", display: "block", marginBottom: "5px" }}>
               Ya Custom Error Name Type Karen:
             </label>
             <input
@@ -1156,13 +1101,7 @@ outline:
               }}
             />
 
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: "10px",
-              }}
-            >
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
               <button
                 onClick={() => {
                   setShowModal(false);
